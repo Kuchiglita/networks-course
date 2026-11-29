@@ -1,6 +1,7 @@
 import io
 import socket
 from typing import BinaryIO
+import re
 
 MAX_LINE = 8192
 
@@ -16,7 +17,7 @@ def recv_line(buffer: BinaryIO) -> str:
 def recv_reply(buffer: BinaryIO) -> tuple[int, str]:
     first = recv_line(buffer)
     code, sep = first[:3], first[3:4]
-    if not (code.isascii() and code.isdigit()) or sep not in ("", " ", "-"):
+    if not (len(code) == 3 and code.isascii() and code.isdigit()) or sep not in ("", " ", "-"):
         raise ValueError(f"wrong first line of the reply: {first!r}")
 
     lines = [first[4:]]
@@ -31,16 +32,11 @@ def recv_reply(buffer: BinaryIO) -> tuple[int, str]:
     return int(code), "\n".join(lines)
 
 
-def send_command(sock: socket.socket, buffer: BinaryIO, command: str, expected: set[int]) -> str:
+def send_command(sock: socket.socket, command: str) -> None:
     if "\r" in command or "\n" in command:
         raise ValueError("command must not contain line breaks")
 
     sock.sendall(command.encode("utf-8") + b"\r\n")
-
-    code, text = recv_reply(buffer)
-    if code not in expected:
-        raise ValueError(f"{command.split()[0]}: expected {expected}, got {code}: {text}")
-    return text
 
 
 def read_command(buffer: BinaryIO) -> tuple[str, str]:
@@ -54,12 +50,14 @@ def send_reply(sock: socket.socket, code: int, text: str) -> None:
 
 
 def format_address(host: str, port: int) -> str:
+    """ Takes 1.1.1.1 32598 and returns h1,h2,h3,h4,p1,p2"""
     p1, p2 = divmod(port, 256)
     return ",".join(host.split(".") + [str(p1), str(p2)])
 
 
 def parse_address(text: str) -> tuple[str, int]:
-    match = re.search(r"(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)", text)
+    """ Takes h1,h2,h3,h4,p1,p2 and returns 1.1.1.1 32598"""
+    match = re.search(r"(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)", text)  # returns the first fit, so we're good
     if match is None:
         raise ValueError(f"no h1,h2,h3,h4,p1,p2 address in {text!r}")
 
