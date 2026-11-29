@@ -1,4 +1,3 @@
-import io
 import socket
 from typing import BinaryIO
 import re
@@ -10,7 +9,7 @@ def recv_line(buffer: BinaryIO) -> str:
     if raw == b"":
         raise ConnectionError("connection closed from the other side")
     if not raw.endswith(b"\r\n"):
-        raise ValueError(f"line is too long or does not end with CLRF: {raw!r}")
+        raise ValueError(f"line is too long or does not end with CRLF: {raw!r}")
     return raw[:-2].decode("utf-8", errors="replace")
 
 
@@ -46,6 +45,8 @@ def read_command(buffer: BinaryIO) -> tuple[str, str]:
 
 
 def send_reply(sock: socket.socket, code: int, text: str) -> None:
+    if "\r" in text or "\n" in text:
+        raise ValueError("reply must not contain line breaks(I decided to not support it)")
     sock.sendall(f"{code} {text}\r\n".encode("utf-8"))
 
 

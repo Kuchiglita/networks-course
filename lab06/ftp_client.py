@@ -93,6 +93,8 @@ class FTPClient:
 
     @contextmanager
     def _data_connection(self, command: str):
+        sock, _ = self._ensure_connected()
+
         with self._open_data_listener() as listener:
             self._command(command, {125, 150})
 
@@ -102,7 +104,7 @@ class FTPClient:
                 with data_sock:
                     data_sock.settimeout(self.timeout)
 
-                    if addr[0] != self.sock.getpeername()[0]:
+                    if addr[0] != sock.getpeername()[0]:
                         raise ConnectionError("unexpected data peer")
 
                     yield data_sock
