@@ -1,4 +1,4 @@
-
+import threading
 import argparse
 import json
 from dataclasses import dataclass
@@ -87,28 +87,75 @@ def load_network(path: str) -> dict[str, Router]:
     }
 
 
-def simulate(routers: dict[str, Router]) -> int:
-    step = 0
+def simulate(
+    routers: dict[str, Router],
+    show_steps: bool = True
+) -> int:
+    if not routers:
+        return 0
 
-    while True:
-        step += 1
+    vectors: dict[str, dict[str, int]] = {}
+    changes: dict[str, bool] = {}
 
-        vectors = {ip: router.get_vector() for ip, router in routers.items()}
+    barrier = threading.Barrier(len(routers) + 1)
+    lock = threading.Lock()
+    stop = threading.Event()
 
-        changed = False
+    def router_worker(router: Router) -> None:
+        while not stop.is_set():
+            vector = router.get_vector()
 
-        for router in routers.values():
+            with lock:
+                vectors[router.ip] = vector
+
+            barrier.wait()
+
             neighbor_vectors = {neighbor: vectors[neighbor] for neighbor in router.neighbors}
 
-            changed |= router.update(neighbor_vectors)
+            changed = router.update(neighbor_vectors)
 
-        if not changed:
-            return step
+            with lock:
+                changes[router.ip] = changed
+
+            barrier.wait()
+            barrier.wait() #  ждём управляющий поток
+
+    threads = [
+        threading.Thread(target=router_worker, args=(router,))
+        for router in routers.values()
+    ]
+
+    for thread in threads:
+        thread.start()
+
+    step = 0
+
+    while not stop.is_set():
+        step += 1
+
+        barrier.wait()
+        barrier.wait() #  ждём потоки
+
+        if show_steps:
+            print_tables(routers, step)
+
+        if not any(changes.values()):
+            stop.set()
+
+        barrier.wait()
+
+    for thread in threads:
+        thread.join()
+
+    return step
 
 
-def print_tables(routers: dict[str, Router]) -> None:
+def print_tables(routers: dict[str, Router], step: int | None = None) -> None:
     for router in routers.values():
-        print(f"Final state of router {router.ip} table:")
+        if step is None:
+            print(f"Final state of router {router.ip} table:")
+        else:
+            print(f"Simulation step {step} of router {router.ip}")
         print(
             f"{'[Source IP]':<18}"
             f"{'[Destination IP]':<18}"
@@ -133,10 +180,11 @@ def print_tables(routers: dict[str, Router]) -> None:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="config.json")
+    parser.add_argument("--no-steps", action="store_true")
     args = parser.parse_args()
 
     routers = load_network(args.config)
-    steps = simulate(routers)
+    steps = simulate(routers, show_steps=not args.no_steps)
 
     print(f"RIP converged after {steps} steps\n")
     print_tables(routers)
